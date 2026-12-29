@@ -1,0 +1,30 @@
+default_router: free-openrouter
+
+models:
+  fast:
+    provider: openrouter
+    model: nvidia/nemotron-3.5-lightning:free
+    max_tokens: 1024
+    max_context_tokens: 32768
+    temperature: 0.3
+    timeout_seconds: 60
+
+  deep:
+    provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    max_tokens: 8192
+    max_context_tokens: 131072
+    temperature: 0.2
+    timeout_seconds: 180
+
+  fallback:
+    provider: ollama
+    model: llama3.1:8b
+    max_tokens: 4096
+    max_context_tokens: 8192
+    temperature: 0.3
+    timeout_seconds: 180
+
+  embeddings:
+    provider: ollama
+    model: nomic-embed-text

@@ -1,0 +1,90 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aj-assistant"
+version = "0.1.0"
+description = "Coding and research assistant scaffold"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+  # Web framework
+  "fastapi>=0.115.0",
+  "uvicorn>=0.30.0",
+  "sse-starlette>=2.1.0",
+  "httpx>=0.27.0",
+  # Config & validation
+  "pydantic>=2.8.0",
+  "pydantic-settings>=2.4.0",
+  "pyyaml>=6.0.2",
+  "requests>=2.32.0",
+  "urllib3>=2.2.0",
+  "docker>=7.1.0",
+  # Free web search — API directly requested in web_search_tool
+  # "duckduckgo-search" removed — unused
+
+  # Beautiful CLI output
+  "rich>=13.0.0",
+
+  # Git tool support
+  # "gitpython" removed — unused (we use bash git commands instead)
+
+  # ── Phase 1: LangGraph State-Machine Agent Loop ───────────────────────────
+  "langgraph>=0.2.0",
+  "langchain-core>=0.3.0",
+
+  # ── Phase 2: AST Chunking ─────────────────────────────────────────────────
+  "tree-sitter>=0.22.0",
+  "tree-sitter-python>=0.23.0",
+  "tree-sitter-javascript>=0.23.0",
+  "tree-sitter-typescript>=0.23.0",
+
+  # ── Phase 2.5: Qdrant — single vector DB for semantic + sparse + graph ────
+  # Replaces: chromadb, rank-bm25, neo4j
+  "qdrant-client[local]>=1.9.0",
+  "sentence-transformers>=3.0.0",   # cross-encoder/ms-marco-MiniLM-L-6-v2 (ColBERT)
+
+  # ── Phase 6: Unified Memory (MemoryManager) ───────────────────────────────
+  # Replaces: 6-file memory system (dream/episodic/hierarchy/semantic/session/working)
+  "aiosqlite>=0.20.0",              # async SQLite for session + episodic storage
+
+  # ── Phase 7: Async I/O fixes ──────────────────────────────────────────────
+  "aiofiles>=23.2.0",               # async file I/O (server.py upload endpoint)
+
+  # ── Stage 1: Document Ingestion & Parsing ─────────────────────────────────
+  "pdfplumber>=0.11.0",             # PDF text layer extraction (digital PDFs)
+  "openpyxl>=3.1.0",                # Excel .xlsx cell value extraction
+  "python-docx>=1.1.0",             # Word .docx heading/table/paragraph parsing
+  "python-multipart>=0.0.9",        # FastAPI multipart/form-data file upload
+
+  # ── Phase 6: Distributed Execution & Async Queue (Temporal) ──────────────
+  "temporalio>=1.5.0",              # Temporal Python SDK for durable workflows
+
+  # ── Observability & Tracing ───────────────────────────────────────────────
+  "opentelemetry-sdk>=1.24.0",
+  "opentelemetry-exporter-otlp-proto-http>=1.24.0",
+  "openinference-instrumentation>=0.1.0",
+  "arize-phoenix>=4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+voice = [
+  "faster-whisper>=1.0.0",
+  "sounddevice>=0.5.0",
+  "soundfile>=0.12.1",
+]
+
+[project.scripts]
+aj = "aj_assistant.scripts.run_aj:main"
+aj-server = "aj_assistant.api.server:start"
+aj-ui = "aj_assistant.scripts.ui_launcher:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

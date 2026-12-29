@@ -1,0 +1,11 @@
+app_name: Aj Assistant
+environment: dev
+log_level: info
+features:
+  web_search: true
+  retrieval: true
+  shell_tools: false
+  memory: true
+paths:
+  prompts_dir: configs/prompts
+  datasets_dir: evals/datasets

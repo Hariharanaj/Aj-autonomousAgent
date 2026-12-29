@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.aj.backend</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/hariharan/Downloads/Aj_model/assistant_scaffold/.venv/bin/python</string>
+        <string>-m</string>
+        <string>uvicorn</string>
+        <string>aj_assistant.api.server:app</string>
+        <string>--host</string>
+        <string>127.0.0.1</string>
+        <string>--port</string>
+        <string>8010</string>
+    </array>
+
+    <!-- Run from the src directory so aj_assistant package is found -->
+    <key>WorkingDirectory</key>
+    <string>/Users/hariharan/Downloads/Aj_model/assistant_scaffold</string>
+
+    <!-- Keep source imports reliable even before an editable install. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/hariharan/Downloads/Aj_model/assistant_scaffold/src</string>
+    </dict>
+
+    <!-- Start automatically on login -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart if it crashes -->
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Log output for debugging -->
+    <key>StandardOutPath</key>
+    <string>/tmp/aj-backend.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/aj-backend-error.log</string>
+
+    <!-- Throttle restarts to avoid rapid crash loops -->
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+</dict>
+</plist>

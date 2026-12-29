@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.aj.voice</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/hariharan/Downloads/Aj_model/assistant_scaffold/.venv/bin/python</string>
+        <string>-m</string>
+        <string>aj_assistant.voice.pipeline</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/hariharan/Downloads/Aj_model/assistant_scaffold</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/hariharan/Downloads/Aj_model/assistant_scaffold/src</string>
+    </dict>
+
+    <!-- Wait 5 seconds after login to give the backend time to start first -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/aj-voice.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/aj-voice-error.log</string>
+
+    <!-- Give the backend 5s head start before voice starts -->
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+</dict>
+</plist>
