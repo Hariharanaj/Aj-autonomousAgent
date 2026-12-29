@@ -5,7 +5,8 @@ Converts ANY natural language into a structured action with:
   - action: what to do
   - params: extracted parameters
   - description: plain English of exactly what will happen
-  - requires_confirmation: whether to ask user before executing
+  - requires_confirmation: whether to ask user before executing (decided by
+    needs_confirmation() below, never by the model)
   - confidence: how certain the classification is
 
 The confirmation step is how Codex, Claude Computer Use, and Devin work.
@@ -175,8 +176,8 @@ Output format MUST BE A JSON ARRAY of objects:
 ]
 
 Rules:
-- requires_confirmation is false for: get_datetime, get_weather, get_clipboard, app_list, action=none
-- requires_confirmation is true for: navigation, play, system changes, file operations
+- requires_confirmation is false for: get_datetime, get_weather, web_search, app_list, action=none
+- requires_confirmation is true for everything else
 - is_agentic is true only for multi-step local work that needs the agent loop
   (for example creating or fixing files); it is false for normal conversation
   and one-shot native actions.
@@ -368,6 +369,24 @@ _SUPPORTED_ACTIONS = {
 }
 
 
+# The only actions that run without the user's "yes". They look something up and
+# change nothing. Reading the clipboard is not here: it often holds passwords, and
+# whatever is read is saved in the conversation.
+_RUNS_WITHOUT_ASKING = {"get_datetime", "get_weather", "web_search", "app_list"}
+
+
+def needs_confirmation(intent: dict) -> bool:
+    """
+    Decide whether the user must approve an intent first. The model's own
+    requires_confirmation value is ignored: a wrong answer there would let AJ act
+    without asking. Anything not known to be harmless needs approval.
+    """
+    if intent.get("is_agentic", False):
+        return True
+    action = intent.get("action", "none")
+    return action != "none" and action not in _RUNS_WITHOUT_ASKING
+
+
 def _none_intent(description: str) -> dict:
     return {
         "action": "none", "params": {}, "description": description,
@@ -423,7 +442,7 @@ def _fast_intent(query: str) -> Optional[list]:
     if q in {"what apps are running", "what applications are running", "list running apps"}:
         return [{"action": "app_list", "params": {}, "description": "List all running applications", "requires_confirmation": False, "is_agentic": False, "confidence": "high"}]
     if q in {"get clipboard", "read clipboard", "what is on my clipboard"}:
-        return [{"action": "get_clipboard", "params": {}, "description": "Read the current clipboard", "requires_confirmation": False, "is_agentic": False, "confidence": "high"}]
+        return [{"action": "get_clipboard", "params": {}, "description": "Read the current clipboard", "requires_confirmation": True, "is_agentic": False, "confidence": "high"}]
     if q in {"take a screenshot", "take screenshot", "screenshot"}:
         return [{"action": "screenshot", "params": {}, "description": "Take a screenshot of the current screen", "requires_confirmation": True, "is_agentic": False, "confidence": "high"}]
     return None
@@ -439,11 +458,13 @@ def _normalize_intent(item: dict) -> dict:
     params = item.get("params") if isinstance(item.get("params"), dict) else {}
     if action == "none" or unknown_action:
         params = {}
-    return {
+    intent = {
         **item, "action": action, "params": params,
-        "requires_confirmation": False if unknown_action else bool(item.get("requires_confirmation", action != "none")),
         "is_agentic": False if unknown_action else (bool(item.get("is_agentic", False)) if action == "none" else False),
     }
+    intent["requires_confirmation"] = needs_confirmation(intent)
+    return intent
+
 
 def classify_intents(query: str, llm, history: Optional[list] = None) -> list:
     """

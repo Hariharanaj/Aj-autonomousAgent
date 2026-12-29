@@ -25,7 +25,7 @@ from aj_assistant.tools.registry import ToolRegistry
 from aj_assistant.context.repo_map import RepoMap
 from aj_assistant.agent.graph_loop import GraphAgentLoop
 from aj_assistant.agent.nlu_classifier import (
-    classify_intents, execute_action, is_yes, is_no
+    classify_intents, execute_action, is_yes, is_no, needs_confirmation
 )
 from aj_assistant.prompts.fast_prompt import get_fast_prompt
 from aj_assistant.context.repo_map import RepoMap          # ← Phase 3: Repo Map
@@ -270,7 +270,7 @@ class AgentOrchestrator:
         valid_actions = [i for i in intents if i.get("action", "none") != "none"]
         
         if valid_actions:
-            requires_confirm = any(act.get("requires_confirmation", True) for act in valid_actions)
+            requires_confirm = any(needs_confirmation(act) for act in valid_actions)
             if len(valid_actions) > 1:
                 descriptions = [f"{i+1}. {act.get('description', 'Perform action')}" for i, act in enumerate(valid_actions)]
                 full_description = "Sequence of actions:\n" + "\n".join(descriptions)
@@ -437,7 +437,7 @@ class AgentOrchestrator:
         valid_actions = [i for i in intents if i.get("action", "none") != "none"]
 
         if valid_actions:
-            requires_confirm = any(act.get("requires_confirmation", True) for act in valid_actions)
+            requires_confirm = any(needs_confirmation(act) for act in valid_actions)
             
             if len(valid_actions) > 1:
                 descriptions = [f"{i+1}. {act.get('description', 'Perform action')}" for i, act in enumerate(valid_actions)]
@@ -454,18 +454,13 @@ class AgentOrchestrator:
                 yield confirm_msg
                 return
             else:
-                # Execute immediately (no confirmation needed)
-                INFO_ACTIONS = {"get_datetime", "get_weather", "get_clipboard", "app_list", "web_search"}
+                # Only lookups get here: return the clean answer
                 results = []
                 for act in valid_actions:
                     res = await asyncio.to_thread(
                         execute_action, act["action"], act.get("params", {})
                     )
-                    if act.get("action") in INFO_ACTIONS:
-                        # Info queries: return clean answer, no ✅ prefix
-                        results.append(res)
-                    else:
-                        results.append(f"✅ {act.get('description')}\n{res}")
+                    results.append(res)
                 result_str = "\n\n".join(results)
                 await self._memory.save_turn("user", query)
                 await self._memory.save_turn("assistant", result_str)
@@ -478,49 +473,14 @@ class AgentOrchestrator:
         is_agentic = first_intent.get("is_agentic", False)
 
         if is_agentic:
-            # Agentic tasks also get a confirmation before the loop runs
-            # so the user knows what Aj is about to do on their disk
+            # Agentic tasks always get a confirmation before the loop runs, so the
+            # user knows what Aj is about to do on their disk. "Yes" starts it (Step 0).
             description = first_intent.get("description", "Execute this task autonomously")
-            if first_intent.get("requires_confirmation", True):
-                await self._memory.store_pending_action("agentic_task", {"query": query}, description, query)
-                confirm_msg = _confirmation_prompt(description)
-                await self._memory.save_turn("user", query)
-                await self._memory.save_turn("assistant", confirm_msg)
-                yield confirm_msg
-                return
-
-            # ── Layer 3: Graph Agent Loop (Phase 1 LangGraph upgrade) ─────
-            history = [Message(role=m["role"], content=m["content"])
-                       for m in await self._memory.get_history()]
-            agent = GraphAgentLoop(llm=llm, tool_registry=self._tools)
-
-            # ── Phase 3: Build query-ranked Repo Map for the agentic prompt ──
-            repo_section = ""
-            try:
-                repo_section = await asyncio.to_thread(
-                    self._repo_map.format_for_prompt, query=query
-                )
-            except Exception:
-                pass
-            memory_context = ""
-            try:
-                memory_context = await self._memory.build_context_block(query)
-            except Exception:
-                pass
-
-            full_response = ""
-            async for token in _iterate_sync(
-                lambda: agent.run_streaming(
-                    query, history=history,
-                    repo_map_section=repo_section,
-                    memory_context=memory_context,
-                )
-            ):
-                yield token
-                full_response += token
-
+            await self._memory.store_pending_action("agentic_task", {"query": query}, description, query)
+            confirm_msg = _confirmation_prompt(description)
             await self._memory.save_turn("user", query)
-            await self._memory.save_turn("assistant", full_response)
+            await self._memory.save_turn("assistant", confirm_msg)
+            yield confirm_msg
         else:
             # ── Direct Chat: answer coding/factual/conversational in the UI ─
             from aj_assistant.prompts.fast_prompt import get_chat_prompt as _chat

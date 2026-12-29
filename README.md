@@ -7,7 +7,7 @@ It uses free cloud models through [OpenRouter](https://openrouter.ai), and switc
 ## What it can do
 
 - **Chat** about code, research and general questions, with memory of past conversations.
-- **Control your Mac:** open apps and websites, change the volume, set reminders and more. It normally says what it's about to do and waits for your "yes".
+- **Control your Mac:** open apps and websites, change the volume, set reminders and more. It says what it's about to do and waits for your "yes".
 - **Work on code:** read, search and edit files, and run commands in a Docker sandbox.
 - **Understand your project** using a map of the repository and search over its code.
 - **Read files you upload**, including PDF, Word, Excel and images.
@@ -99,7 +99,8 @@ Press Cmd+/ to show or hide the app's window.
 
 ## Safety and privacy
 
-- **AJ normally asks first, but don't rely on it.** The AI model decides which requests need your approval, so it can get this wrong and act without asking.
+- **AJ asks first.** Only four lookups run without your "yes": the time, the weather, web searches and listing open apps. This is fixed in the code, not decided by the AI model.
+- **One "yes" covers a whole coding task.** AJ then edits files and runs commands without asking about each step.
 - **Commands run in Docker.** If Docker isn't running, they fail instead of running directly on your Mac.
 - **File tools are not sandboxed.** They work directly on your Mac's files, including `.env` files, so use version control and review the changes.
 - **Cloud messages leave your Mac.** Don't send confidential information to the free models.
