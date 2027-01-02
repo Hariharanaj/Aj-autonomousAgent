@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from typing import Optional
+from typing import BinaryIO, Optional, Union
 
 import requests
 
@@ -65,21 +65,25 @@ def _is_wake_phrase(heard: str) -> bool:
     return any(f" {plain(phrase)} " in heard for phrase in (WAKE_PHRASE, "hey aj"))
 
 
-def transcribe_audio_file(filepath: str) -> str:
-    """Transcribe one file on demand; no speech model remains loaded at idle."""
-    try:
-        from faster_whisper import WhisperModel
+def transcribe(audio: Union[str, BinaryIO]) -> str:
+    """Transcribe a file path or an open recording. Returns "" if nobody spoke."""
+    from faster_whisper import WhisperModel
 
-        model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-        segments, _ = model.transcribe(
-            filepath,
-            language="en" if WHISPER_MODEL.endswith(".en") else None,
-            vad_filter=True,
-            condition_on_previous_text=False,
-        )
-        text = " ".join(segment.text for segment in segments).strip()
-        del model
-        return text
+    # Loaded per call, so no speech model stays in memory while idle.
+    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    segments, _ = model.transcribe(
+        audio,
+        language="en" if WHISPER_MODEL.endswith(".en") else None,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    return " ".join(segment.text.strip() for segment in segments).strip()
+
+
+def transcribe_audio_file(filepath: str) -> str:
+    """Transcribe one file for the voice loop, which must survive any failure."""
+    try:
+        return transcribe(filepath)
     except ImportError:
         print("⚠️ Voice dependencies missing: pip install -e '.[voice]'")
     except Exception as exc:

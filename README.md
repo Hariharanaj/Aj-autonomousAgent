@@ -71,13 +71,15 @@ Open <http://localhost:3000>. The first start takes longer because it builds the
 
 ### Voice
 
-The microphone is off by default. With AJ running, open a second terminal in `assistant_scaffold`:
+Click the microphone in the chat box and speak. AJ sends your request when you pause, then reads its reply aloud. Your browser asks for microphone access the first time, and AJ downloads a small speech model.
+
+To use "Hey AJ" instead of clicking, keep AJ running and open a second terminal in `assistant_scaffold`:
 
 ```bash
 AJ_LOW_POWER=false .venv/bin/python -m aj_assistant.voice.pipeline
 ```
 
-Allow microphone access if macOS asks, say "Hey AJ", wait for "Yes?", then speak. The first run downloads two small speech models.
+Allow microphone access if macOS asks, say "Hey AJ", wait for "Yes?", then speak.
 
 ### Desktop app
 

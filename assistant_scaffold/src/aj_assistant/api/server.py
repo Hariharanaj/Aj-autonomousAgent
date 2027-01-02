@@ -6,6 +6,7 @@ Memory backend: MemoryManager (aiosqlite + Qdrant).
 """
 
 import asyncio
+import io
 import json
 import logging
 import uuid
@@ -280,6 +281,35 @@ async def voice_status():
     triggered = _wake_triggered
     _wake_triggered = False     # Auto-reset after one read
     return {"triggered": triggered}
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(audio: UploadFile = File(...)):
+    """
+    Turn a recording from the UI's microphone button into text, on this Mac.
+    The recording is only held in memory. This never runs the request itself: the
+    UI sends the text through /api/chat/stream like anything typed.
+    """
+    data = await audio.read(settings.max_request_bytes + 1)
+    if len(data) > settings.max_request_bytes:
+        raise HTTPException(status_code=413, detail="That recording is too long.")
+    if not data:
+        raise HTTPException(status_code=400, detail="The recording was empty.")
+
+    from aj_assistant.voice.pipeline import transcribe
+    try:
+        text = await asyncio.to_thread(transcribe, io.BytesIO(data))
+    except EOFError:            # a recording with no sound in it at all
+        text = ""
+    except ImportError:
+        raise HTTPException(
+            status_code=503,
+            detail="Voice isn't installed. In assistant_scaffold, run: .venv/bin/python -m pip install -e '.[voice]'",
+        )
+    except Exception:
+        logger.exception("Transcription failed")
+        raise HTTPException(status_code=422, detail="AJ couldn't read that recording.")
+    return {"text": text}
 
 
 # ── Threads ───────────────────────────────────────────────────────────────────

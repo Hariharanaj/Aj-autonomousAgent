@@ -19,6 +19,37 @@ const AssistantMarkdown = memo(function AssistantMarkdown({ content }: { content
   );
 });
 
+const API = "http://127.0.0.1:8010";
+
+// Recording stops by itself after a pause, so one click is enough.
+const PAUSE_MS = 1500;
+const NO_SPEECH_MS = 8000;
+const MAX_RECORDING_MS = 30000;
+
+/** Read a reply aloud, without markdown or emoji, and not at length. */
+function speak(markdown: string) {
+  if (!("speechSynthesis" in window)) return;
+  const plain = markdown
+    .replace(/```[\s\S]*?(```|$)/g, " The code is on screen. ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#>|]/g, "")
+    .replace(/\p{Extended_Pictographic}|\uFE0F/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const short = plain.length > 300 ? `${plain.slice(0, 300).replace(/\s\S*$/, "")}. The rest is on screen.` : plain;
+  window.speechSynthesis.cancel();
+  if (short) window.speechSynthesis.speak(new SpeechSynthesisUtterance(short));
+}
+
+function microphoneError(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "NotAllowedError") {
+    return "AJ can't use the microphone. Allow it for this page in your browser, and for the browser in System Settings → Privacy & Security → Microphone.";
+  }
+  if (name === "NotFoundError") return "No microphone was found.";
+  return "AJ couldn't start the microphone.";
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -32,6 +63,11 @@ export default function Home() {
   // gives AJ memory and lets a "yes" match the action it asked about.
   const threadIdRef = useRef<string | null>(null);
 
+  // Microphone button: idle → recording → transcribing → idle
+  const [voice, setVoice] = useState<"idle" | "starting" | "recording" | "transcribing">("idle");
+  const stopRecordingRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopRecordingRef.current?.(), []);
+
   // ── Wake Word Polling ────────────────────────────────────────────────────────
   useEffect(() => {
     let inFlight = false;
@@ -40,7 +76,7 @@ export default function Home() {
       if (inFlight) return; // don't stack requests when the backend is slow
       inFlight = true;
       try {
-        const res = await fetch("http://127.0.0.1:8010/api/voice/status");
+        const res = await fetch(`${API}/api/voice/status`);
         if (res.ok) {
           const data = await res.json();
           if (data.triggered) {
@@ -69,22 +105,26 @@ export default function Home() {
   }, [messages]);
 
   // ── Send Message ─────────────────────────────────────────────────────────────
-  const sendMessage = async (e?: React.FormEvent) => {
+  const sendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!input.trim() || isLoading) return;
-
-    const query = input.trim();
+    if (!input.trim() || isLoading || voice !== "idle") return;
     setInput("");
+    ask(input.trim(), false);
+  };
+
+  /** Ask AJ something. A spoken question also gets a spoken answer. */
+  const ask = async (query: string, spoken: boolean) => {
+    let answer = "";
     setMessages((prev) => [...prev, { role: "user", content: query }]);
     setIsLoading(true);
     setIsListening(false);
 
     try {
-      const res = await fetch("http://127.0.0.1:8010/api/chat/stream", {
+      const res = await fetch(`${API}/api/chat/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          query, mode, deep: mode === "coding", thread_id: threadIdRef.current,
+          query, mode, deep: mode === "coding", thread_id: threadIdRef.current, voice_mode: spoken,
         }),
       });
       if (!res.ok) {
@@ -131,6 +171,7 @@ export default function Home() {
                 .replace(/<think>[\s\S]*?<\/think>/g, "")
                 .replace(/<think>[\s\S]*/g, "")
                 .trim();
+              answer = clean;
               setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content: clean || "Thinking..." }]);
             }
           }
@@ -141,8 +182,90 @@ export default function Home() {
     } finally {
       setIsLoading(false);
     }
+    if (spoken) speak(answer);
   };
 
+  // ── Microphone Button ────────────────────────────────────────────────────────
+  const say = (content: string) => setMessages((prev) => [...prev, { role: "assistant", content }]);
+
+  const transcribeAndAsk = async (recording: Blob) => {
+    setVoice("transcribing");
+    let text = "";
+    try {
+      const form = new FormData();
+      form.append("audio", recording, "recording");
+      const res = await fetch(`${API}/api/voice/transcribe`, { method: "POST", body: form });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        const reason = body?.error?.message ?? body?.detail;
+        say(typeof reason === "string" ? reason : "AJ couldn't understand that recording.");
+        return;
+      }
+      text = (body?.text ?? "").trim();
+    } catch {
+      say("Error connecting to AJ.");
+      return;
+    } finally {
+      setVoice("idle");
+    }
+    if (text) await ask(text, true);
+    else say("I didn't catch that. Try again, or raise the microphone level in System Settings → Sound → Input.");
+  };
+
+  const toggleMicrophone = async () => {
+    if (voice === "recording") { stopRecordingRef.current?.(); return; }
+    if (voice !== "idle" || isLoading) return;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel(); // or AJ records itself
+    setVoice("starting");
+
+    let stream: MediaStream | undefined;
+    let meter: AudioContext | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const microphone = stream;
+      const context = new AudioContext();
+      meter = context;
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      context.createMediaStreamSource(microphone).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+
+      const recorder = new MediaRecorder(microphone, { audioBitsPerSecond: 32000 });
+      const chunks: Blob[] = [];
+      const startedAt = Date.now();
+      let loudest = 0, lastHeardAt = 0;
+      // "Loud" is judged against the loudest sound so far, so a quiet microphone works too.
+      const timer = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        const level = Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / samples.length);
+        const now = Date.now();
+        loudest = Math.max(loudest, level);
+        if (level > 0.005 && level > loudest * 0.2) lastHeardAt = now;
+        const quietFor = now - (lastHeardAt || startedAt);
+        if (quietFor > (lastHeardAt ? PAUSE_MS : NO_SPEECH_MS) || now - startedAt > MAX_RECORDING_MS) stop();
+      }, 100);
+      const stop = () => { if (recorder.state !== "inactive") recorder.stop(); };
+
+      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = () => {
+        clearInterval(timer);
+        stopRecordingRef.current = null;
+        microphone.getTracks().forEach((track) => track.stop()); // turns the mic light off
+        void context.close();
+        void transcribeAndAsk(new Blob(chunks, { type: recorder.mimeType }));
+      };
+      stopRecordingRef.current = stop;
+      recorder.start();
+      setVoice("recording");
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      void meter?.close();
+      setVoice("idle");
+      say(microphoneError(error));
+    }
+  };
+
+  const listening = isListening || voice === "recording";
   const closeWindow = () => {
     // Hide Tauri window using Rust API (optional if you want to add tauri invoke)
     // For now, Esc key is handled globally or by Tauri decorations=false
@@ -158,7 +281,7 @@ export default function Home() {
         {/* Header (Drag region) */}
         <div className="h-12 flex items-center justify-between px-4 border-b border-white/5 shrink-0 bg-white/5 cursor-default select-none">
           <div className="flex items-center gap-2 pointer-events-none">
-            <div className={`w-2 h-2 rounded-full ${isListening ? 'bg-red-500 animate-pulse' : 'bg-blue-500'}`} />
+            <div className={`w-2 h-2 rounded-full ${listening ? 'bg-red-500 animate-pulse' : 'bg-blue-500'}`} />
             <span className="text-xs font-semibold text-white/80 tracking-wider">AJ</span>
           </div>
           
@@ -183,8 +306,8 @@ export default function Home() {
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center opacity-50 mt-10">
               <Bot size={40} className="mb-3 text-white/40" />
-              <h2 className="text-lg font-medium text-white/80">I&apos;m listening.</h2>
-              <p className="text-xs text-white/40 mt-1">Say &quot;Hey AJ&quot; or type below.</p>
+              <h2 className="text-lg font-medium text-white/80">Hi, I&apos;m AJ.</h2>
+              <p className="text-xs text-white/40 mt-1">Click the microphone to talk, or type below.</p>
             </div>
           ) : (
             messages.map((msg, i) => (
@@ -215,12 +338,16 @@ export default function Home() {
 
         {/* Input Bar */}
         <div className="p-3 bg-black/40 border-t border-white/5 shrink-0">
-          <form onSubmit={sendMessage} className={`relative flex items-center bg-white/5 border ${isListening ? 'border-blue-500/50' : 'border-white/10'} rounded-xl transition-colors`}>
+          <form onSubmit={sendMessage} className={`relative flex items-center bg-white/5 border ${listening ? 'border-blue-500/50' : 'border-white/10'} rounded-xl transition-colors`}>
             
-            {/* Mic Icon (glows when wake word triggered) */}
-            <div className={`absolute left-3 transition-colors ${isListening ? 'text-red-400 animate-pulse' : 'text-white/30'}`}>
+            {/* Microphone: click to talk. Also glows when "Hey AJ" is heard. */}
+            <button type="button" onClick={toggleMicrophone}
+              disabled={isLoading || voice === "starting" || voice === "transcribing"}
+              aria-label={voice === "recording" ? "Stop recording" : "Talk to AJ"}
+              title={voice === "recording" ? "Stop recording" : "Talk to AJ"}
+              className={`absolute left-1.5 p-2 rounded-lg transition-colors disabled:opacity-40 ${listening ? 'text-red-400 animate-pulse' : 'text-white/60 hover:text-white hover:bg-white/10'}`}>
               <Mic size={16} />
-            </div>
+            </button>
 
             <textarea
               ref={inputRef}
@@ -230,13 +357,16 @@ export default function Home() {
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
                 if (e.key === "Escape") closeWindow();
               }}
-              placeholder="Ask AJ..."
-              className="w-full bg-transparent text-white/90 pl-10 pr-10 py-3 resize-none outline-none text-sm placeholder-white/30 h-[44px]"
-              disabled={isLoading}
+              placeholder={{
+                idle: "Ask AJ...", starting: "Starting the microphone...",
+                recording: "Listening... pause when you're done", transcribing: "Writing down what you said...",
+              }[voice]}
+              className="w-full bg-transparent text-white/90 pl-11 pr-10 py-3 resize-none outline-none text-sm placeholder-white/30 h-[44px]"
+              disabled={isLoading || voice !== "idle"}
               autoFocus
             />
 
-            <button type="submit" disabled={isLoading || !input.trim()}
+            <button type="submit" disabled={isLoading || voice !== "idle" || !input.trim()}
               className="absolute right-2 p-1.5 bg-white/10 text-white/90 hover:bg-white/20 disabled:opacity-30 rounded-lg transition-colors">
               <Send size={14} />
             </button>
